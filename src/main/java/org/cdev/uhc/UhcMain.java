@@ -2,6 +2,7 @@ package org.cdev.uhc;
 
 import org.bukkit.plugin.java.JavaPlugin;
 import org.cdev.uhc.command.UhcCommand;
+import org.cdev.uhc.rules.UhcRulesListener;
 import org.cdev.uhc.game.GameManager;
 
 /**
@@ -17,6 +18,11 @@ public final class UhcMain extends JavaPlugin {
     public void onEnable() {
         instance = this;
         this.gameManager = new GameManager();
+        UhcRulesListener rulesListener = new UhcRulesListener(
+            message -> getServer().broadcast(message)
+        );
+        rulesListener.applyWorldRules(getServer().getWorlds());
+        getServer().getPluginManager().registerEvents(rulesListener, this);
         registerCommand("uhc", "Administra la partida de UHC", new UhcCommand(this.gameManager));
         getLogger().info("¡Plugin activado!");
     }
