@@ -1,0 +1,5 @@
+timers:
+  # Seconds after match start when the grace period ends and PvP begins (30 minutes = 1800)
+  grace-end-seconds: 1800
+  # Seconds after match start when the world border begins shrinking (45 minutes = 2700)
+  border-start-seconds: 2700
