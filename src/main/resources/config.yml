@@ -3,3 +3,17 @@ timers:
   grace-end-seconds: 1800
   # Seconds after match start when the world border begins shrinking (45 minutes = 2700)
   border-start-seconds: 2700
+
+spawn:
+  # World used for the random spread. Leave empty to use the first overworld.
+  world: ""
+  # The spawn area is a square of 4000x4000 blocks centered on (0,0): radius 2000.
+  center-x: 0
+  center-z: 0
+  radius: 2000
+  # Minimum distance between players' spawn points, in blocks.
+  min-distance: 200
+  # Candidate attempts per player before retrying with a relaxed separation.
+  max-attempts: 64
+  # Tip: pre-generate the spawn area with Chunky (e.g. "/chunky radius 2000" then
+  # "/chunky start") to avoid on-the-fly chunk generation lag.

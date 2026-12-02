@@ -6,6 +6,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
 import org.cdev.uhc.game.GameManager;
+import org.cdev.uhc.spawn.PlayerSpawner;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collection;
@@ -22,9 +23,13 @@ public final class UhcCommand implements BasicCommand {
     private static final List<String> SUBCOMMANDS = List.of("start", "stop");
 
     private final GameManager gameManager;
+    private final PlayerSpawner playerSpawner;
 
-    public UhcCommand(GameManager gameManager) {
+    private boolean spreadInProgress;
+
+    public UhcCommand(GameManager gameManager, PlayerSpawner playerSpawner) {
         this.gameManager = Objects.requireNonNull(gameManager, "gameManager");
+        this.playerSpawner = Objects.requireNonNull(playerSpawner, "playerSpawner");
     }
 
     @Override
@@ -63,17 +68,74 @@ public final class UhcCommand implements BasicCommand {
     }
 
     private void handleStart(CommandSender sender) {
-        if (gameManager.start()) {
+        if (spreadInProgress) {
+            sender.sendMessage(Component.text(
+                "Ya se están distribuyendo los jugadores.",
+                NamedTextColor.RED
+            ));
+            return;
+        }
+        if (gameManager.getState().isActive()) {
+            sender.sendMessage(Component.text(
+                "Ya hay una partida en curso (estado actual: " + gameManager.getState() + ").",
+                NamedTextColor.RED
+            ));
+            return;
+        }
+
+        spreadInProgress = true;
+        sender.sendMessage(Component.text("Distribuyendo jugadores...", NamedTextColor.YELLOW));
+        playerSpawner.spreadOnlinePlayers(report -> {
+            spreadInProgress = false;
+            if (report.error() != null) {
+                sender.sendMessage(Component.text(
+                    "No se pudo iniciar la partida: " + report.error(),
+                    NamedTextColor.RED
+                ));
+                return;
+            }
+            if (report.requested() > 0 && report.placed() == 0) {
+                sender.sendMessage(Component.text(
+                    "No se pudo ubicar a ningún jugador; la partida no se inició.",
+                    NamedTextColor.RED
+                ));
+                return;
+            }
+            if (!gameManager.start()) {
+                sender.sendMessage(Component.text(
+                    "Ya hay una partida en curso (estado actual: " + gameManager.getState() + ").",
+                    NamedTextColor.RED
+                ));
+                return;
+            }
             sender.sendMessage(Component.text(
                 "Partida iniciada. Estado actual: " + gameManager.getState(),
                 NamedTextColor.GREEN
             ));
-            return;
-        }
-        sender.sendMessage(Component.text(
-            "Ya hay una partida en curso (estado actual: " + gameManager.getState() + ").",
-            NamedTextColor.RED
-        ));
+            sender.sendMessage(Component.text(
+                "Jugadores distribuidos: " + report.placed() + "/" + report.requested(),
+                NamedTextColor.GREEN
+            ));
+            if (report.relaxedSeparation() > 0) {
+                sender.sendMessage(Component.text(
+                    "Aviso: " + report.relaxedSeparation()
+                        + " jugador(es) fueron ubicados sin respetar la separación mínima.",
+                    NamedTextColor.GOLD
+                ));
+            }
+            if (!report.failedPlayers().isEmpty()) {
+                sender.sendMessage(Component.text(
+                    "No se pudo ubicar a: " + String.join(", ", report.failedPlayers()),
+                    NamedTextColor.RED
+                ));
+            }
+            if (!report.teleportFailed().isEmpty()) {
+                sender.sendMessage(Component.text(
+                    "Falló el teletransporte de: " + String.join(", ", report.teleportFailed()),
+                    NamedTextColor.RED
+                ));
+            }
+        });
     }
 
     private void handleStop(CommandSender sender) {
