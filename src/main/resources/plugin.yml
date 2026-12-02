@@ -1,0 +1,7 @@
+name: uhc
+version: '${version}'
+
+main: org.cdev.uhc.UhcMain
+paper-plugin-loader: org.cdev.uhc.UhcMainLoader
+api-version: '26.3'
+load: POSTWORLD
