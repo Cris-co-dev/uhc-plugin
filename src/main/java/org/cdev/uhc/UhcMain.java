@@ -3,9 +3,14 @@ package org.cdev.uhc;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.World;
+import org.bukkit.WorldBorder;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.cdev.uhc.border.BorderConfig;
+import org.cdev.uhc.border.BorderController;
+import org.cdev.uhc.border.BorderWarning;
 import org.cdev.uhc.command.UhcCommand;
 import org.cdev.uhc.freeze.FrozenPlayerListener;
 import org.cdev.uhc.freeze.PlayerFreezer;
@@ -36,6 +41,7 @@ public final class UhcMain extends JavaPlugin {
     private GameManager gameManager;
     private PlayerFreezer playerFreezer;
     private StartCountdown startCountdown;
+    private BorderController borderController;
 
     @Override
     public void onEnable() {
@@ -43,11 +49,14 @@ public final class UhcMain extends JavaPlugin {
         saveDefaultConfig();
         TimerConfig timerConfig = TimerConfig.fromConfig(getConfig());
         StartConfig startConfig = StartConfig.fromConfig(getConfig());
+        BorderConfig borderConfig = BorderConfig.fromConfig(getConfig());
+        SpawnConfig spawnConfig = SpawnConfig.fromConfig(getConfig());
         TickScheduler clockScheduler = new BukkitTickScheduler(this);
         this.gameManager = new GameManager(
             timerConfig,
             clockScheduler,
-            this::handlePhaseTransition
+            this::handlePhaseTransition,
+            this::handleBorderWarning
         );
         this.playerFreezer = new PlayerFreezer(
             player -> player.addPotionEffect(regenerationEffect(startConfig)),
@@ -73,14 +82,22 @@ public final class UhcMain extends JavaPlugin {
         );
         MatchSpawner matchSpawner = new MatchSpawner(
             this,
-            SpawnConfig.fromConfig(getConfig()),
+            spawnConfig,
             startConfig.teleportTimeoutSeconds()
         );
+        BorderController borderController = new BorderController(
+            () -> resolveBorder(spawnConfig),
+            borderConfig,
+            spawnConfig.centerX(),
+            spawnConfig.centerZ()
+        );
+        this.borderController = borderController;
         MatchStarter matchStarter = new DefaultMatchStarter(
             this.gameManager,
             matchSpawner,
             this.playerFreezer,
-            this.startCountdown
+            this.startCountdown,
+            borderController::applyInitial
         );
         registerCommand("uhc", "Administra la partida de UHC", new UhcCommand(this.gameManager, matchStarter));
         getLogger().info("¡Plugin activado!");
@@ -131,15 +148,43 @@ public final class UhcMain extends JavaPlugin {
             }
             case SHRINKING -> {
                 getServer().broadcast(Component.text(
-                    "¡El borde del mundo ha comenzado a cerrarse!",
+                    "¡El borde del mundo se está cerrando hacia "
+                        + borderController.config().finalSize()
+                        + " bloques en "
+                        + borderController.config().shrinkSeconds()
+                        + " s!",
                     NamedTextColor.GOLD
                 ));
+                borderController.startShrink();
                 getLogger().info("Borde del mundo activado: fase SHRINKING.");
             }
             default -> {
                 // No timed announcement for other transitions
             }
         }
+    }
+
+    private void handleBorderWarning(BorderWarning warning) {
+        String message = switch (warning) {
+            case FIVE_MINUTES -> "¡El borde comenzará a cerrarse en 5 minutos!";
+            case ONE_MINUTE -> "¡El borde comenzará a cerrarse en 1 minuto!";
+            case TEN_SECONDS -> "¡El borde comenzará a cerrarse en 10 segundos!";
+        };
+        getServer().broadcast(Component.text(message, NamedTextColor.GOLD));
+        getLogger().info("Aviso de borde: " + warning.name());
+    }
+
+    private static WorldBorder resolveBorder(SpawnConfig spawnConfig) {
+        World world;
+        if (spawnConfig.worldName().isEmpty()) {
+            world = Bukkit.getWorlds().stream()
+                .filter(candidate -> candidate.getEnvironment() == World.Environment.NORMAL)
+                .findFirst()
+                .orElse(null);
+        } else {
+            world = Bukkit.getWorld(spawnConfig.worldName());
+        }
+        return world == null ? null : world.getWorldBorder();
     }
 
     /**

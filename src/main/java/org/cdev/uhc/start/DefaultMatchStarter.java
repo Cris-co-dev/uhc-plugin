@@ -24,6 +24,7 @@ public final class DefaultMatchStarter implements MatchStarter {
     private final PlayerSpawner spawner;
     private final PlayerFreezer freezer;
     private final StartCountdown countdown;
+    private final Runnable onStart;
 
     private long generation;
 
@@ -41,10 +42,30 @@ public final class DefaultMatchStarter implements MatchStarter {
         PlayerFreezer freezer,
         StartCountdown countdown
     ) {
+        this(gameManager, spawner, freezer, countdown, () -> {});
+    }
+
+    /**
+     * Creates the starter.
+     *
+     * @param gameManager match state machine
+     * @param spawner     teleport orchestrator
+     * @param freezer     freeze registry shared with the listener
+     * @param countdown   pre-match countdown
+     * @param onStart     callback run once the match enters {@code STARTING}, before the spread
+     */
+    public DefaultMatchStarter(
+        GameManager gameManager,
+        PlayerSpawner spawner,
+        PlayerFreezer freezer,
+        StartCountdown countdown,
+        Runnable onStart
+    ) {
         this.gameManager = Objects.requireNonNull(gameManager, "gameManager");
         this.spawner = Objects.requireNonNull(spawner, "spawner");
         this.freezer = Objects.requireNonNull(freezer, "freezer");
         this.countdown = Objects.requireNonNull(countdown, "countdown");
+        this.onStart = Objects.requireNonNull(onStart, "onStart");
     }
 
     @Override
@@ -55,6 +76,7 @@ public final class DefaultMatchStarter implements MatchStarter {
             return;
         }
         long attempt = ++generation;
+        onStart.run();
         spawner.spreadOnlinePlayers(
             player -> handlePlaced(player, attempt),
             report -> handleSpreadComplete(report, listener, attempt)

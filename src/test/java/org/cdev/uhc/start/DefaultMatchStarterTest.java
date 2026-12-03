@@ -24,13 +24,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DefaultMatchStarterTest {
 
     @Test
-    void freezesEachPlacedPlayerAndStartsCountdownWhenSpreadFinishes() {
+    void appliesTheStartHookBeforeSpreadingAndFreezesEachPlacedPlayer() {
         Fixture fixture = new Fixture();
         List<StartEvent> events = new ArrayList<>();
 
         fixture.starter.start(events::add);
 
         assertEquals(GameState.STARTING, fixture.manager.getState());
+        assertEquals(List.of("start", "spread"), fixture.log);
         assertTrue(events.isEmpty());
 
         Player player = new TestPlayer().player;
@@ -52,6 +53,7 @@ class DefaultMatchStarterTest {
         assertEquals(GameState.GRACE, fixture.manager.getState());
         assertFalse(fixture.freezer.isFrozen(player));
         assertInstanceOf(StartEvent.MatchStarted.class, events.getLast());
+        assertEquals(List.of("start", "spread"), fixture.log);
     }
 
     @Test
@@ -69,6 +71,7 @@ class DefaultMatchStarterTest {
         assertEquals(GameState.WAITING, fixture.manager.getState());
         assertFalse(fixture.freezer.isFrozen(player));
         assertFalse(fixture.countdown.isRunning());
+        assertEquals(List.of("start", "spread"), fixture.log);
     }
 
     @Test
@@ -85,6 +88,7 @@ class DefaultMatchStarterTest {
         assertFalse(fixture.freezer.isFrozen(player));
         assertInstanceOf(StartEvent.Failed.class, events.getFirst());
         assertFalse(fixture.countdown.isRunning());
+        assertEquals(List.of("start", "spread"), fixture.log);
     }
 
     @Test
@@ -110,6 +114,7 @@ class DefaultMatchStarterTest {
 
         assertInstanceOf(StartEvent.AlreadyRunning.class, events.getFirst());
         assertEquals(GameState.STARTING, fixture.manager.getState());
+        assertEquals(List.of(), fixture.log);
     }
 
     @Test
@@ -132,22 +137,29 @@ class DefaultMatchStarterTest {
     }
 
     private static final class Fixture {
+        final List<String> log = new ArrayList<>();
         final GameManager manager = new GameManager();
         final PlayerFreezer freezer = new PlayerFreezer();
         final FakeScheduler scheduler = new FakeScheduler();
-        final FakeSpawner spawner = new FakeSpawner();
+        final FakeSpawner spawner = new FakeSpawner(log);
         final StartCountdown countdown = new StartCountdown(2, scheduler, new SilentDisplay());
         final DefaultMatchStarter starter = new DefaultMatchStarter(
             manager,
             spawner,
             freezer,
-            countdown
+            countdown,
+            () -> log.add("start")
         );
     }
 
     private static final class FakeSpawner implements PlayerSpawner {
+        private final List<String> log;
         private Consumer<Player> onPlaced;
         private Consumer<SpawnReport> whenDone;
+
+        FakeSpawner(List<String> log) {
+            this.log = log;
+        }
 
         @Override
         public void spreadOnlinePlayers(Consumer<SpawnReport> whenDone) {
@@ -156,6 +168,7 @@ class DefaultMatchStarterTest {
 
         @Override
         public void spreadOnlinePlayers(Consumer<Player> onPlaced, Consumer<SpawnReport> whenDone) {
+            log.add("spread");
             this.onPlaced = onPlaced;
             this.whenDone = whenDone;
         }
