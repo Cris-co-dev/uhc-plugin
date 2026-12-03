@@ -2,6 +2,7 @@ package org.cdev.uhc.rules;
 
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -12,12 +13,23 @@ import org.bukkit.inventory.ItemStack;
 import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Applies the configured bonus drops while preserving vanilla loot calculations.
+ * Applies configured bonus drops while retaining vanilla apple drops and Fortune modifiers.
  */
 public final class ExtraDropsListener implements Listener {
 
+    private static final Set<Material> APPLE_LEAVES = EnumSet.of(
+        Material.OAK_LEAVES,
+        Material.DARK_OAK_LEAVES
+    );
+    private static final double[] APPLE_DROP_CHANCES_BY_FORTUNE = {
+        1.0 / 200,
+        1.0 / 180,
+        1.0 / 160,
+        1.0 / 120
+    };
     private static final Set<Material> GOLD_ORES = EnumSet.of(
         Material.GOLD_ORE,
         Material.DEEPSLATE_GOLD_ORE,
@@ -55,6 +67,32 @@ public final class ExtraDropsListener implements Listener {
     }
 
     @EventHandler(ignoreCancelled = true)
+    public void onAppleLeavesDrop(BlockDropItemEvent event) {
+        if (!APPLE_LEAVES.contains(event.getBlockState().getType())
+            || config.appleMultiplier() == 1
+            || event.getItems().stream().anyMatch(item ->
+                item.getItemStack().getType() == Material.APPLE)) {
+            return;
+        }
+
+        ItemStack tool = event.getPlayer().getInventory().getItemInMainHand();
+        if (tool.getType() == Material.SHEARS || tool.containsEnchantment(Enchantment.SILK_TOUCH)) {
+            return;
+        }
+
+        int fortuneLevel = Math.min(tool.getEnchantmentLevel(Enchantment.FORTUNE), 3);
+        double vanillaChance = APPLE_DROP_CHANCES_BY_FORTUNE[fortuneLevel];
+        double additionalChance = additionalAppleChance(vanillaChance, config.appleMultiplier());
+        if (ThreadLocalRandom.current().nextDouble() < additionalChance) {
+            World world = event.getBlockState().getWorld();
+            world.dropItemNaturally(
+                event.getBlockState().getLocation(),
+                new ItemStack(Material.APPLE)
+            );
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
     public void onEntityDeath(EntityDeathEvent event) {
         if (config.extraLeather() == 0 || !LEATHER_MOBS.contains(event.getEntityType())) {
             return;
@@ -67,5 +105,10 @@ public final class ExtraDropsListener implements Listener {
             }
         }
         event.getDrops().add(new ItemStack(Material.LEATHER, config.extraLeather()));
+    }
+
+    static double additionalAppleChance(double vanillaChance, int multiplier) {
+        double targetChance = Math.min(1.0, vanillaChance * multiplier);
+        return (targetChance - vanillaChance) / (1.0 - vanillaChance);
     }
 }

@@ -38,6 +38,8 @@ rules:
 
 drops:
   # Multiplier for raw gold and gold nugget drops from gold ores (minimum 1).
-  gold-multiplier: 2
+  gold-multiplier: 3
+  # Multiplier for the vanilla apple chance from oak and dark oak leaves (minimum 1).
+  apple-multiplier: 3
   # Extra leather added to cow, horse, llama, and rabbit drops (minimum 0).
-  extra-leather: 1
+  extra-leather: 3
