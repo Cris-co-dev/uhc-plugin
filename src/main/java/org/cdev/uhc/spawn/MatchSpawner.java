@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
@@ -23,22 +24,41 @@ import java.util.function.Consumer;
  */
 public final class MatchSpawner implements PlayerSpawner {
 
+    private static final int DEFAULT_TELEPORT_TIMEOUT_SECONDS = 30;
+
     private final Plugin plugin;
     private final SpawnConfig config;
     private final Random random;
+    private final int teleportTimeoutSeconds;
 
     public MatchSpawner(Plugin plugin, SpawnConfig config) {
-        this(plugin, config, new Random());
+        this(plugin, config, DEFAULT_TELEPORT_TIMEOUT_SECONDS, new Random());
     }
 
-    MatchSpawner(Plugin plugin, SpawnConfig config, Random random) {
+    public MatchSpawner(Plugin plugin, SpawnConfig config, int teleportTimeoutSeconds) {
+        this(plugin, config, teleportTimeoutSeconds, new Random());
+    }
+
+    MatchSpawner(Plugin plugin, SpawnConfig config, int teleportTimeoutSeconds, Random random) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");
         this.config = Objects.requireNonNull(config, "config");
         this.random = Objects.requireNonNull(random, "random");
+        if (teleportTimeoutSeconds <= 0) {
+            throw new IllegalArgumentException(
+                "teleportTimeoutSeconds must be positive: " + teleportTimeoutSeconds
+            );
+        }
+        this.teleportTimeoutSeconds = teleportTimeoutSeconds;
     }
 
     @Override
     public void spreadOnlinePlayers(Consumer<SpawnReport> whenDone) {
+        spreadOnlinePlayers(player -> {}, whenDone);
+    }
+
+    @Override
+    public void spreadOnlinePlayers(Consumer<Player> onPlaced, Consumer<SpawnReport> whenDone) {
+        Objects.requireNonNull(onPlaced, "onPlaced");
         Objects.requireNonNull(whenDone, "whenDone");
 
         World world = resolveWorld();
@@ -68,7 +88,7 @@ public final class MatchSpawner implements PlayerSpawner {
         );
 
         planner.plan(ids)
-            .thenCompose(planned -> teleportAll(world, participants, planned))
+            .thenCompose(planned -> teleportAll(world, participants, planned, onPlaced))
             .whenComplete((report, error) -> {
                 SpawnReport finalReport = error != null
                     ? SpawnReport.error(participants.size(), rootMessage(error))
@@ -90,7 +110,8 @@ public final class MatchSpawner implements PlayerSpawner {
     private CompletableFuture<SpawnReport> teleportAll(
         World world,
         List<Player> participants,
-        PlannedSpawns planned
+        PlannedSpawns planned,
+        Consumer<Player> onPlaced
     ) {
         Map<UUID, Player> playersById = new LinkedHashMap<>();
         for (Player player : participants) {
@@ -103,13 +124,17 @@ public final class MatchSpawner implements PlayerSpawner {
             SpawnPoint point = entry.getValue();
             Location location = new Location(world, point.x() + 0.5, point.y(), point.z() + 0.5);
             outcomes.add(player.teleportAsync(location)
+                .orTimeout(teleportTimeoutSeconds, TimeUnit.SECONDS)
                 .handle((success, error) -> new TeleportOutcome(
                     player.getName(),
                     error == null && Boolean.TRUE.equals(success)
                 ))
                 .thenApply(outcome -> {
                     if (outcome.success()) {
-                        player.setFallDistance(0.0f);
+                        runOnMainThread(() -> {
+                            player.setFallDistance(0.0f);
+                            onPlaced.accept(player);
+                        });
                     }
                     return outcome;
                 }));

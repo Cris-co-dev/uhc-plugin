@@ -1,0 +1,267 @@
+package org.cdev.uhc.start;
+
+import org.bukkit.entity.Player;
+import org.bukkit.util.Vector;
+import org.cdev.uhc.freeze.PlayerFreezer;
+import org.cdev.uhc.game.GameManager;
+import org.cdev.uhc.game.GameState;
+import org.cdev.uhc.game.TickScheduler;
+import org.cdev.uhc.spawn.PlayerSpawner;
+import org.cdev.uhc.spawn.SpawnReport;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class DefaultMatchStarterTest {
+
+    @Test
+    void freezesEachPlacedPlayerAndStartsCountdownWhenSpreadFinishes() {
+        Fixture fixture = new Fixture();
+        List<StartEvent> events = new ArrayList<>();
+
+        fixture.starter.start(events::add);
+
+        assertEquals(GameState.STARTING, fixture.manager.getState());
+        assertTrue(events.isEmpty());
+
+        Player player = new TestPlayer().player;
+        fixture.spawner.onPlaced.accept(player);
+        assertTrue(fixture.freezer.isFrozen(player));
+
+        fixture.spawner.complete(new SpawnReport(1, 1, 0, List.of(), List.of(), null));
+
+        StartEvent.CountdownStarted started = assertInstanceOf(
+            StartEvent.CountdownStarted.class,
+            events.getFirst()
+        );
+        assertEquals(2, started.countdownSeconds());
+        assertTrue(fixture.countdown.isRunning());
+
+        fixture.scheduler.tick();
+        fixture.scheduler.tick();
+
+        assertEquals(GameState.GRACE, fixture.manager.getState());
+        assertFalse(fixture.freezer.isFrozen(player));
+        assertInstanceOf(StartEvent.MatchStarted.class, events.getLast());
+    }
+
+    @Test
+    void stopDuringCountdownReturnsToWaitingAndUnfreezesEveryone() {
+        Fixture fixture = new Fixture();
+        fixture.starter.start(event -> {});
+
+        Player player = new TestPlayer().player;
+        fixture.spawner.onPlaced.accept(player);
+        fixture.spawner.complete(new SpawnReport(1, 1, 0, List.of(), List.of(), null));
+        assertTrue(fixture.countdown.isRunning());
+
+        assertTrue(fixture.starter.stop());
+
+        assertEquals(GameState.WAITING, fixture.manager.getState());
+        assertFalse(fixture.freezer.isFrozen(player));
+        assertFalse(fixture.countdown.isRunning());
+    }
+
+    @Test
+    void spawnErrorAbortsBackToWaitingAndUnfreezes() {
+        Fixture fixture = new Fixture();
+        List<StartEvent> events = new ArrayList<>();
+        fixture.starter.start(events::add);
+
+        Player player = new TestPlayer().player;
+        fixture.spawner.onPlaced.accept(player);
+        fixture.spawner.complete(SpawnReport.error(1, "mundo no disponible"));
+
+        assertEquals(GameState.WAITING, fixture.manager.getState());
+        assertFalse(fixture.freezer.isFrozen(player));
+        assertInstanceOf(StartEvent.Failed.class, events.getFirst());
+        assertFalse(fixture.countdown.isRunning());
+    }
+
+    @Test
+    void noPlacedPlayersAbortsBackToWaiting() {
+        Fixture fixture = new Fixture();
+        List<StartEvent> events = new ArrayList<>();
+        fixture.starter.start(events::add);
+
+        fixture.spawner.complete(new SpawnReport(2, 0, 0, List.of("A", "B"), List.of(), null));
+
+        assertEquals(GameState.WAITING, fixture.manager.getState());
+        StartEvent.Failed failed = assertInstanceOf(StartEvent.Failed.class, events.getFirst());
+        assertTrue(failed.reason().contains("no se inició"));
+    }
+
+    @Test
+    void startWhileMatchIsActiveEmitsAlreadyRunning() {
+        Fixture fixture = new Fixture();
+        fixture.manager.start();
+        List<StartEvent> events = new ArrayList<>();
+
+        fixture.starter.start(events::add);
+
+        assertInstanceOf(StartEvent.AlreadyRunning.class, events.getFirst());
+        assertEquals(GameState.STARTING, fixture.manager.getState());
+    }
+
+    @Test
+    void spreadCompletionAfterStopDoesNotStartCountdown() {
+        Fixture fixture = new Fixture();
+        List<StartEvent> events = new ArrayList<>();
+        fixture.starter.start(events::add);
+
+        fixture.starter.stop();
+        fixture.spawner.complete(new SpawnReport(1, 1, 0, List.of(), List.of(), null));
+
+        assertEquals(GameState.WAITING, fixture.manager.getState());
+        assertFalse(fixture.countdown.isRunning());
+        assertTrue(events.isEmpty());
+    }
+
+    private static final class Fixture {
+        final GameManager manager = new GameManager();
+        final PlayerFreezer freezer = new PlayerFreezer();
+        final FakeScheduler scheduler = new FakeScheduler();
+        final FakeSpawner spawner = new FakeSpawner();
+        final StartCountdown countdown = new StartCountdown(2, scheduler, new SilentDisplay());
+        final DefaultMatchStarter starter = new DefaultMatchStarter(
+            manager,
+            spawner,
+            freezer,
+            countdown
+        );
+    }
+
+    private static final class FakeSpawner implements PlayerSpawner {
+        private Consumer<Player> onPlaced;
+        private Consumer<SpawnReport> whenDone;
+
+        @Override
+        public void spreadOnlinePlayers(Consumer<SpawnReport> whenDone) {
+            this.whenDone = whenDone;
+        }
+
+        @Override
+        public void spreadOnlinePlayers(Consumer<Player> onPlaced, Consumer<SpawnReport> whenDone) {
+            this.onPlaced = onPlaced;
+            this.whenDone = whenDone;
+        }
+
+        void complete(SpawnReport report) {
+            whenDone.accept(report);
+        }
+    }
+
+    private static final class FakeScheduler implements TickScheduler {
+        private final List<FakeTask> tasks = new ArrayList<>();
+
+        @Override
+        public CancelableTask scheduleRepeatingPerSecond(Runnable tickTask) {
+            FakeTask task = new FakeTask(tickTask);
+            tasks.add(task);
+            return task;
+        }
+
+        void tick() {
+            for (FakeTask task : List.copyOf(tasks)) {
+                if (!task.cancelled) {
+                    task.runnable.run();
+                }
+            }
+        }
+    }
+
+    private static final class FakeTask implements TickScheduler.CancelableTask {
+        private final Runnable runnable;
+        private boolean cancelled;
+
+        FakeTask(Runnable runnable) {
+            this.runnable = runnable;
+        }
+
+        @Override
+        public void cancel() {
+            cancelled = true;
+        }
+    }
+
+    private static final class SilentDisplay implements CountdownDisplay {
+        @Override
+        public void showCountdown(int secondsRemaining) {
+        }
+
+        @Override
+        public void showStart() {
+        }
+    }
+
+    private static final class TestPlayer {
+        final UUID id = UUID.randomUUID();
+        boolean gravity = true;
+        boolean invulnerable = false;
+        final Player player;
+
+        TestPlayer() {
+            this.player = (Player) Proxy.newProxyInstance(
+                Player.class.getClassLoader(),
+                new Class<?>[]{Player.class},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "getUniqueId":
+                            return id;
+                        case "hasGravity":
+                            return gravity;
+                        case "setGravity":
+                            gravity = (Boolean) args[0];
+                            return null;
+                        case "isInvulnerable":
+                            return invulnerable;
+                        case "setInvulnerable":
+                            invulnerable = (Boolean) args[0];
+                            return null;
+                        case "setFallDistance":
+                        case "setVelocity":
+                            return null;
+                        case "getVelocity":
+                            return new Vector(0, 0, 0);
+                        case "equals":
+                            return proxy == args[0];
+                        case "hashCode":
+                            return System.identityHashCode(proxy);
+                        case "toString":
+                            return "TestPlayer";
+                        default:
+                            return defaultValue(method.getReturnType());
+                    }
+                }
+            );
+        }
+    }
+
+    private static Object defaultValue(Class<?> type) {
+        if (type == boolean.class) {
+            return false;
+        }
+        if (type == int.class) {
+            return 0;
+        }
+        if (type == long.class) {
+            return 0L;
+        }
+        if (type == double.class) {
+            return 0.0;
+        }
+        if (type == float.class) {
+            return 0.0f;
+        }
+        return null;
+    }
+}
