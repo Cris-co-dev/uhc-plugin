@@ -20,6 +20,8 @@ import org.cdev.uhc.game.GameState;
 import org.cdev.uhc.game.TickScheduler;
 import org.cdev.uhc.game.TimerConfig;
 import org.cdev.uhc.rules.LocatorBarController;
+import org.cdev.uhc.rules.ExtraDropsConfig;
+import org.cdev.uhc.rules.ExtraDropsListener;
 import org.cdev.uhc.rules.PvpProtectionListener;
 import org.cdev.uhc.rules.RulesConfig;
 import org.cdev.uhc.rules.UhcRulesListener;
@@ -60,6 +62,7 @@ public final class UhcMain extends JavaPlugin {
         BorderConfig borderConfig = BorderConfig.fromConfig(getConfig());
         SpawnConfig spawnConfig = SpawnConfig.fromConfig(getConfig());
         RulesConfig rulesConfig = RulesConfig.fromConfig(getConfig());
+        ExtraDropsConfig extraDropsConfig = ExtraDropsConfig.fromConfig(getConfig());
         TickScheduler clockScheduler = new BukkitTickScheduler(this);
         this.gameManager = new GameManager(
             timerConfig,
@@ -76,6 +79,7 @@ public final class UhcMain extends JavaPlugin {
         );
         rulesListener.applyWorldRules(getServer().getWorlds());
         getServer().getPluginManager().registerEvents(rulesListener, this);
+        getServer().getPluginManager().registerEvents(new ExtraDropsListener(extraDropsConfig), this);
         this.locatorBarController = new LocatorBarController(
             rulesConfig,
             this.gameManager::getState,

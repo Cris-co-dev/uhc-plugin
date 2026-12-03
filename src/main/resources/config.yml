@@ -35,3 +35,9 @@ border:
 rules:
   # Enable the player locator bar once PvP begins. False keeps it disabled permanently.
   locator-bar-in-pvp: false
+
+drops:
+  # Multiplier for raw gold and gold nugget drops from gold ores (minimum 1).
+  gold-multiplier: 2
+  # Extra leather added to cow, horse, llama, and rabbit drops (minimum 0).
+  extra-leather: 1
