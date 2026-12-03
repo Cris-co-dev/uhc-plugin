@@ -23,3 +23,11 @@ start:
   countdown-seconds: 10
   # Seconds to wait for a single teleport before dropping that player from the start.
   teleport-timeout-seconds: 30
+
+border:
+  # Border size applied when the match starts, in blocks per side (4000x4000).
+  initial-size: 4000
+  # Border size once the shrink completes, in blocks per side (100x100).
+  final-size: 100
+  # Seconds the border takes to shrink from initial-size to final-size.
+  shrink-seconds: 600
