@@ -13,6 +13,8 @@ import java.util.function.Supplier;
  */
 public final class BorderController {
 
+    private static final long TICKS_PER_SECOND = 20L;
+
     private final Supplier<WorldBorder> border;
     private final BorderConfig config;
     private final double centerX;
@@ -56,6 +58,10 @@ public final class BorderController {
     /**
      * Shrinks the border to {@code finalSize} over {@code shrinkSeconds}.
      *
+     * <p>Uses {@link WorldBorder#changeSize(double, long)}, the replacement Paper
+     * documents for the deprecated {@code setSize(double, long)} overload; it takes
+     * the transition duration in ticks.</p>
+     *
      * @return {@code true} if a border was available
      */
     public boolean startShrink() {
@@ -63,7 +69,7 @@ public final class BorderController {
         if (worldBorder == null) {
             return false;
         }
-        worldBorder.setSize(config.finalSize(), config.shrinkSeconds());
+        worldBorder.changeSize(config.finalSize(), config.shrinkSeconds() * TICKS_PER_SECOND);
         return true;
     }
 

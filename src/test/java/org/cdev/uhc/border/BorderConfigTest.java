@@ -57,6 +57,10 @@ class BorderConfigTest {
         assertThrows(IllegalArgumentException.class, () -> new BorderConfig(0, 100, 600));
         assertThrows(IllegalArgumentException.class, () -> new BorderConfig(4000, 0, 600));
         assertThrows(IllegalArgumentException.class, () -> new BorderConfig(4000, 100, 0));
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> new BorderConfig(4000, 100, Integer.MAX_VALUE / 20 + 1)
+        );
         assertThrows(IllegalArgumentException.class, () -> new BorderConfig(100, 4000, 600));
         assertThrows(IllegalArgumentException.class, () -> new BorderConfig(100, 100, 600));
 

@@ -38,6 +38,11 @@ public record BorderConfig(int initialSize, int finalSize, int shrinkSeconds) {
         if (shrinkSeconds <= 0) {
             throw new IllegalArgumentException("shrinkSeconds must be positive: " + shrinkSeconds);
         }
+        if (shrinkSeconds > Integer.MAX_VALUE / 20) {
+            throw new IllegalArgumentException(
+                "shrinkSeconds exceeds the WorldBorder tick limit: " + shrinkSeconds
+            );
+        }
     }
 
     /**

@@ -30,7 +30,7 @@ class BorderControllerTest {
 
         assertTrue(controller.startShrink());
 
-        assertEquals(List.of("setSize(100.0,600)"), border.calls);
+        assertEquals(List.of("changeSize(100.0,12000)"), border.calls);
     }
 
     @Test
@@ -80,10 +80,14 @@ class BorderControllerTest {
                         calls.add("setCenter(" + args[0] + "," + args[1] + ")");
                         return null;
                     }
-                    case "setSize" -> {
-                        calls.add("setSize(" + args[0]
+                    case "changeSize" -> {
+                        calls.add("changeSize(" + args[0]
                             + (args.length > 1 ? "," + args[1] : "")
                             + ")");
+                        return null;
+                    }
+                    case "setSize" -> {
+                        calls.add("setSize(" + args[0] + ")");
                         return null;
                     }
                     default -> {
