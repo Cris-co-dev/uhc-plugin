@@ -19,8 +19,13 @@ import org.cdev.uhc.game.GameManager;
 import org.cdev.uhc.game.GameState;
 import org.cdev.uhc.game.TickScheduler;
 import org.cdev.uhc.game.TimerConfig;
+import org.cdev.uhc.rules.LocatorBarController;
 import org.cdev.uhc.rules.PvpProtectionListener;
+import org.cdev.uhc.rules.RulesConfig;
 import org.cdev.uhc.rules.UhcRulesListener;
+import org.cdev.uhc.scoreboard.KillTracker;
+import org.cdev.uhc.scoreboard.ScoreboardListener;
+import org.cdev.uhc.scoreboard.UhcScoreboardService;
 import org.cdev.uhc.spawn.MatchSpawner;
 import org.cdev.uhc.spawn.SpawnConfig;
 import org.cdev.uhc.start.BukkitCountdownDisplay;
@@ -42,6 +47,9 @@ public final class UhcMain extends JavaPlugin {
     private PlayerFreezer playerFreezer;
     private StartCountdown startCountdown;
     private BorderController borderController;
+    private LocatorBarController locatorBarController;
+    private KillTracker killTracker;
+    private UhcScoreboardService scoreboardService;
 
     @Override
     public void onEnable() {
@@ -51,6 +59,7 @@ public final class UhcMain extends JavaPlugin {
         StartConfig startConfig = StartConfig.fromConfig(getConfig());
         BorderConfig borderConfig = BorderConfig.fromConfig(getConfig());
         SpawnConfig spawnConfig = SpawnConfig.fromConfig(getConfig());
+        RulesConfig rulesConfig = RulesConfig.fromConfig(getConfig());
         TickScheduler clockScheduler = new BukkitTickScheduler(this);
         this.gameManager = new GameManager(
             timerConfig,
@@ -67,6 +76,13 @@ public final class UhcMain extends JavaPlugin {
         );
         rulesListener.applyWorldRules(getServer().getWorlds());
         getServer().getPluginManager().registerEvents(rulesListener, this);
+        this.locatorBarController = new LocatorBarController(
+            rulesConfig,
+            this.gameManager::getState,
+            () -> getServer().getWorlds()
+        );
+        this.locatorBarController.syncAll();
+        getServer().getPluginManager().registerEvents(this.locatorBarController, this);
         getServer().getPluginManager().registerEvents(
             new PvpProtectionListener(this.gameManager),
             this
@@ -92,12 +108,36 @@ public final class UhcMain extends JavaPlugin {
             spawnConfig.centerZ()
         );
         this.borderController = borderController;
+        this.killTracker = new KillTracker();
+        this.scoreboardService = new UhcScoreboardService(
+            Bukkit::getScoreboardManager,
+            Bukkit::getOnlinePlayers,
+            this.gameManager::getState,
+            this.gameManager::getElapsedSeconds,
+            () -> resolveBorderSize(spawnConfig, borderConfig, this.gameManager.getState()),
+            this.killTracker,
+            new BukkitTickScheduler(this)
+        );
+        getServer().getPluginManager().registerEvents(
+            new ScoreboardListener(this.scoreboardService, this.killTracker, this.gameManager::getState),
+            this
+        );
+        this.scoreboardService.start();
         MatchStarter matchStarter = new DefaultMatchStarter(
             this.gameManager,
             matchSpawner,
             this.playerFreezer,
             this.startCountdown,
-            borderController::applyInitial
+            () -> {
+                borderController.applyInitial();
+                this.locatorBarController.syncAll();
+                this.killTracker.reset();
+                this.scoreboardService.updateAll();
+            },
+            () -> {
+                this.locatorBarController.syncAll();
+                this.scoreboardService.updateAll();
+            }
         );
         registerCommand("uhc", "Administra la partida de UHC", new UhcCommand(this.gameManager, matchStarter));
         getLogger().info("¡Plugin activado!");
@@ -105,6 +145,9 @@ public final class UhcMain extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (this.scoreboardService != null) {
+            this.scoreboardService.shutdown();
+        }
         if (this.startCountdown != null) {
             this.startCountdown.cancel();
         }
@@ -162,6 +205,12 @@ public final class UhcMain extends JavaPlugin {
                 // No timed announcement for other transitions
             }
         }
+        if (this.locatorBarController != null) {
+            this.locatorBarController.syncAll();
+        }
+        if (this.scoreboardService != null) {
+            this.scoreboardService.updateAll();
+        }
     }
 
     private void handleBorderWarning(BorderWarning warning) {
@@ -185,6 +234,22 @@ public final class UhcMain extends JavaPlugin {
             world = Bukkit.getWorld(spawnConfig.worldName());
         }
         return world == null ? null : world.getWorldBorder();
+    }
+
+    private static double resolveBorderSize(
+        SpawnConfig spawnConfig,
+        BorderConfig borderConfig,
+        GameState state
+    ) {
+        WorldBorder border = resolveBorder(spawnConfig);
+        if (border == null) {
+            return borderConfig.initialSize();
+        }
+        double size = border.getSize();
+        if (state == GameState.WAITING && size > borderConfig.initialSize()) {
+            return borderConfig.initialSize();
+        }
+        return size;
     }
 
     /**

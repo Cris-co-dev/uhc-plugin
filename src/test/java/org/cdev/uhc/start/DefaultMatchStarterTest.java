@@ -136,6 +136,32 @@ class DefaultMatchStarterTest {
         assertTrue(events.isEmpty());
     }
 
+    @Test
+    void invokesStopHookOnStopAndAbort() {
+        List<String> log = new ArrayList<>();
+        GameManager manager = new GameManager();
+        PlayerFreezer freezer = new PlayerFreezer();
+        FakeScheduler scheduler = new FakeScheduler();
+        FakeSpawner spawner = new FakeSpawner(log);
+        StartCountdown countdown = new StartCountdown(2, scheduler, new SilentDisplay());
+        DefaultMatchStarter starter = new DefaultMatchStarter(
+            manager,
+            spawner,
+            freezer,
+            countdown,
+            () -> log.add("start"),
+            () -> log.add("stop")
+        );
+
+        starter.start(event -> {});
+        spawner.complete(SpawnReport.error(1, "error"));
+        assertEquals(List.of("start", "spread", "stop"), log);
+
+        starter.start(event -> {});
+        assertTrue(starter.stop());
+        assertEquals(List.of("start", "spread", "stop", "start", "spread", "stop"), log);
+    }
+
     private static final class Fixture {
         final List<String> log = new ArrayList<>();
         final GameManager manager = new GameManager();

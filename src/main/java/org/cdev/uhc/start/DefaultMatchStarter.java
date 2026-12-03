@@ -25,6 +25,7 @@ public final class DefaultMatchStarter implements MatchStarter {
     private final PlayerFreezer freezer;
     private final StartCountdown countdown;
     private final Runnable onStart;
+    private final Runnable onStop;
 
     private long generation;
 
@@ -61,11 +62,33 @@ public final class DefaultMatchStarter implements MatchStarter {
         StartCountdown countdown,
         Runnable onStart
     ) {
+        this(gameManager, spawner, freezer, countdown, onStart, () -> {});
+    }
+
+    /**
+     * Creates the starter.
+     *
+     * @param gameManager match state machine
+     * @param spawner     teleport orchestrator
+     * @param freezer     freeze registry shared with the listener
+     * @param countdown   pre-match countdown
+     * @param onStart     callback run once the match enters {@code STARTING}, before the spread
+     * @param onStop      callback run after an active match is stopped or aborted
+     */
+    public DefaultMatchStarter(
+        GameManager gameManager,
+        PlayerSpawner spawner,
+        PlayerFreezer freezer,
+        StartCountdown countdown,
+        Runnable onStart,
+        Runnable onStop
+    ) {
         this.gameManager = Objects.requireNonNull(gameManager, "gameManager");
         this.spawner = Objects.requireNonNull(spawner, "spawner");
         this.freezer = Objects.requireNonNull(freezer, "freezer");
         this.countdown = Objects.requireNonNull(countdown, "countdown");
         this.onStart = Objects.requireNonNull(onStart, "onStart");
+        this.onStop = Objects.requireNonNull(onStop, "onStop");
     }
 
     @Override
@@ -131,15 +154,19 @@ public final class DefaultMatchStarter implements MatchStarter {
         generation++;
         countdown.cancel();
         freezer.unfreezeAll();
-        return gameManager.stop();
+        boolean stopped = gameManager.stop();
+        if (stopped) {
+            onStop.run();
+        }
+        return stopped;
     }
 
     private void abort() {
         generation++;
         countdown.cancel();
         freezer.unfreezeAll();
-        if (gameManager.isState(GameState.STARTING)) {
-            gameManager.stop();
+        if (gameManager.isState(GameState.STARTING) && gameManager.stop()) {
+            onStop.run();
         }
     }
 }

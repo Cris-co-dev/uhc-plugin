@@ -31,3 +31,7 @@ border:
   final-size: 100
   # Seconds the border takes to shrink from initial-size to final-size.
   shrink-seconds: 600
+
+rules:
+  # Enable the player locator bar once PvP begins. False keeps it disabled permanently.
+  locator-bar-in-pvp: false
