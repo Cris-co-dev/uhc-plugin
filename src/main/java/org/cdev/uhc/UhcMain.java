@@ -29,6 +29,8 @@ import org.cdev.uhc.start.StartCountdown;
  */
 public final class UhcMain extends JavaPlugin {
 
+    private static final int MAX_REGENERATION_AMPLIFIER = 255;
+
     private static UhcMain instance;
 
     private GameManager gameManager;
@@ -103,13 +105,15 @@ public final class UhcMain extends JavaPlugin {
      * Builds the regeneration applied while players are frozen for the start.
      * The duration covers the teleport wait plus the countdown so it never
      * outlives the start phase, and it is removed explicitly on unfreeze.
+     * The amplifier is the maximum so every player is at full health when the
+     * countdown ends.
      */
     private static PotionEffect regenerationEffect(StartConfig startConfig) {
         int seconds = startConfig.teleportTimeoutSeconds() + startConfig.countdownSeconds() + 5;
         return new PotionEffect(
             PotionEffectType.REGENERATION,
             seconds * 20,
-            0,
+            MAX_REGENERATION_AMPLIFIER,
             false,
             false,
             false
