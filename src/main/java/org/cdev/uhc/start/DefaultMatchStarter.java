@@ -1,5 +1,6 @@
 package org.cdev.uhc.start;
 
+import org.bukkit.entity.Player;
 import org.cdev.uhc.freeze.PlayerFreezer;
 import org.cdev.uhc.game.GameManager;
 import org.cdev.uhc.game.GameState;
@@ -12,6 +13,10 @@ import java.util.function.Consumer;
 /**
  * Default {@link MatchStarter}: spreads players while freezing each of them,
  * runs the countdown, and unfreezes everyone when grace begins.
+ *
+ * <p>Each start gets a monotonically increasing attempt token so a spread that
+ * settles after a {@code /uhc stop} (or after a newer start) can never freeze a
+ * player or drive the countdown of the current attempt.</p>
  */
 public final class DefaultMatchStarter implements MatchStarter {
 
@@ -19,6 +24,8 @@ public final class DefaultMatchStarter implements MatchStarter {
     private final PlayerSpawner spawner;
     private final PlayerFreezer freezer;
     private final StartCountdown countdown;
+
+    private long generation;
 
     /**
      * Creates the starter.
@@ -47,17 +54,28 @@ public final class DefaultMatchStarter implements MatchStarter {
             listener.accept(new StartEvent.AlreadyRunning(gameManager.getState().name()));
             return;
         }
+        long attempt = ++generation;
         spawner.spreadOnlinePlayers(
-            freezer::freeze,
-            report -> handleSpreadComplete(report, listener)
+            player -> handlePlaced(player, attempt),
+            report -> handleSpreadComplete(report, listener, attempt)
         );
     }
 
-    private synchronized void handleSpreadComplete(SpawnReport report, Consumer<StartEvent> listener) {
-        if (!gameManager.isState(GameState.STARTING)) {
-            // The start was stopped while the spread was in flight; placements that
-            // settled after the stop must not leave anyone frozen.
-            freezer.unfreezeAll();
+    private synchronized void handlePlaced(Player player, long attempt) {
+        if (attempt != generation) {
+            return;
+        }
+        freezer.freeze(player);
+    }
+
+    private synchronized void handleSpreadComplete(
+        SpawnReport report,
+        Consumer<StartEvent> listener,
+        long attempt
+    ) {
+        if (attempt != generation || !gameManager.isState(GameState.STARTING)) {
+            // A stale spread from a stopped or superseded start must not touch
+            // the current attempt.
             return;
         }
         if (report.error() != null) {
@@ -73,10 +91,13 @@ public final class DefaultMatchStarter implements MatchStarter {
             return;
         }
         listener.accept(new StartEvent.CountdownStarted(report, countdown.totalSeconds()));
-        countdown.start(() -> finishStart(listener));
+        countdown.start(() -> finishStart(listener, attempt));
     }
 
-    private synchronized void finishStart(Consumer<StartEvent> listener) {
+    private synchronized void finishStart(Consumer<StartEvent> listener, long attempt) {
+        if (attempt != generation) {
+            return;
+        }
         freezer.unfreezeAll();
         if (gameManager.transitionTo(GameState.GRACE)) {
             listener.accept(new StartEvent.MatchStarted());
@@ -85,12 +106,14 @@ public final class DefaultMatchStarter implements MatchStarter {
 
     @Override
     public synchronized boolean stop() {
+        generation++;
         countdown.cancel();
         freezer.unfreezeAll();
         return gameManager.stop();
     }
 
     private void abort() {
+        generation++;
         countdown.cancel();
         freezer.unfreezeAll();
         if (gameManager.isState(GameState.STARTING)) {

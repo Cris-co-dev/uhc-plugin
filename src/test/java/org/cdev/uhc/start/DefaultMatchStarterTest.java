@@ -113,7 +113,7 @@ class DefaultMatchStarterTest {
     }
 
     @Test
-    void latePlacementsAfterStopAreUnfrozenAndDoNotStartCountdown() {
+    void latePlacementsAfterStopAreIgnored() {
         Fixture fixture = new Fixture();
         List<StartEvent> events = new ArrayList<>();
         fixture.starter.start(events::add);
@@ -121,7 +121,7 @@ class DefaultMatchStarterTest {
         fixture.starter.stop();
         Player late = new TestPlayer().player;
         fixture.spawner.onPlaced.accept(late);
-        assertTrue(fixture.freezer.isFrozen(late));
+        assertFalse(fixture.freezer.isFrozen(late));
 
         fixture.spawner.complete(new SpawnReport(1, 1, 0, List.of(), List.of(), null));
 
