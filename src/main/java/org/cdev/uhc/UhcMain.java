@@ -19,6 +19,7 @@ import org.cdev.uhc.game.GameManager;
 import org.cdev.uhc.game.GameState;
 import org.cdev.uhc.game.TickScheduler;
 import org.cdev.uhc.game.TimerConfig;
+import org.cdev.uhc.game.WinnerListener;
 import org.cdev.uhc.rules.LocatorBarController;
 import org.cdev.uhc.rules.ExtraDropsConfig;
 import org.cdev.uhc.rules.ExtraDropsListener;
@@ -121,6 +122,15 @@ public final class UhcMain extends JavaPlugin {
             () -> resolveBorderSize(spawnConfig, borderConfig, this.gameManager.getState()),
             this.killTracker,
             new BukkitTickScheduler(this)
+        );
+        getServer().getPluginManager().registerEvents(
+            new WinnerListener(
+                this.gameManager,
+                Bukkit::getOnlinePlayers,
+                message -> getServer().broadcast(message),
+                this.scoreboardService::updateAll
+            ),
+            this
         );
         getServer().getPluginManager().registerEvents(
             new ScoreboardListener(this.scoreboardService, this.killTracker, this.gameManager::getState),
