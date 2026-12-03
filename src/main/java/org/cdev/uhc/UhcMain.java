@@ -4,6 +4,8 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import org.cdev.uhc.command.UhcCommand;
 import org.cdev.uhc.freeze.FrozenPlayerListener;
 import org.cdev.uhc.freeze.PlayerFreezer;
@@ -45,7 +47,10 @@ public final class UhcMain extends JavaPlugin {
             clockScheduler,
             this::handlePhaseTransition
         );
-        this.playerFreezer = new PlayerFreezer();
+        this.playerFreezer = new PlayerFreezer(
+            player -> player.addPotionEffect(regenerationEffect(startConfig)),
+            player -> player.removePotionEffect(PotionEffectType.REGENERATION)
+        );
         UhcRulesListener rulesListener = new UhcRulesListener(
             message -> getServer().broadcast(message)
         );
@@ -92,6 +97,23 @@ public final class UhcMain extends JavaPlugin {
         }
         instance = null;
         getLogger().info("Plugin desactivado");
+    }
+
+    /**
+     * Builds the regeneration applied while players are frozen for the start.
+     * The duration covers the teleport wait plus the countdown so it never
+     * outlives the start phase, and it is removed explicitly on unfreeze.
+     */
+    private static PotionEffect regenerationEffect(StartConfig startConfig) {
+        int seconds = startConfig.teleportTimeoutSeconds() + startConfig.countdownSeconds() + 5;
+        return new PotionEffect(
+            PotionEffectType.REGENERATION,
+            seconds * 20,
+            0,
+            false,
+            false,
+            false
+        );
     }
 
     private void handlePhaseTransition(GameState newState) {

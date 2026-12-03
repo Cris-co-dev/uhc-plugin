@@ -5,6 +5,8 @@ import org.bukkit.util.Vector;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -82,6 +84,41 @@ class PlayerFreezerTest {
     void unfreezingUnknownPlayerReturnsFalse() {
         PlayerFreezer freezer = new PlayerFreezer();
         assertFalse(freezer.unfreeze(new FakePlayer(true, false).player));
+    }
+
+    @Test
+    void lifecycleHooksRunOnFreezeAndUnfreeze() {
+        List<String> events = new ArrayList<>();
+        PlayerFreezer freezer = new PlayerFreezer(
+            player -> events.add("freeze"),
+            player -> events.add("unfreeze")
+        );
+        FakePlayer fake = new FakePlayer(true, false);
+
+        assertTrue(freezer.freeze(fake.player));
+        assertFalse(freezer.freeze(fake.player));
+        assertEquals(List.of("freeze"), events);
+
+        assertTrue(freezer.unfreeze(fake.player));
+        assertEquals(List.of("freeze", "unfreeze"), events);
+
+        assertFalse(freezer.unfreeze(fake.player));
+        assertEquals(List.of("freeze", "unfreeze"), events);
+    }
+
+    @Test
+    void unfreezeAllRunsTheUnfreezeHookForEveryPlayer() {
+        List<String> events = new ArrayList<>();
+        PlayerFreezer freezer = new PlayerFreezer(
+            player -> events.add("freeze"),
+            player -> events.add("unfreeze")
+        );
+        freezer.freeze(new FakePlayer(true, false).player);
+        freezer.freeze(new FakePlayer(true, false).player);
+
+        freezer.unfreezeAll();
+
+        assertEquals(List.of("freeze", "freeze", "unfreeze", "unfreeze"), events);
     }
 
     private static Object defaultValue(Class<?> type) {

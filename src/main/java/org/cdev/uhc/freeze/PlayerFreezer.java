@@ -8,14 +8,37 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
  * Freezes players during the match start, remembering each player's original
- * gravity and invulnerability so they can be restored on unfreeze.
+ * gravity and invulnerability so they can be restored on unfreeze. Optional
+ * lifecycle hooks let callers apply and remove temporary effects.
  */
 public final class PlayerFreezer {
 
     private final Map<UUID, FrozenEntry> frozen = new ConcurrentHashMap<>();
+    private final Consumer<Player> onFreeze;
+    private final Consumer<Player> onUnfreeze;
+
+    /**
+     * Creates a freezer without lifecycle hooks.
+     */
+    public PlayerFreezer() {
+        this(player -> {}, player -> {});
+    }
+
+    /**
+     * Creates a freezer that runs {@code onFreeze} for every player it freezes and
+     * {@code onUnfreeze} for every player it restores.
+     *
+     * @param onFreeze   hook invoked right after a player is frozen
+     * @param onUnfreeze hook invoked right after a player is restored
+     */
+    public PlayerFreezer(Consumer<Player> onFreeze, Consumer<Player> onUnfreeze) {
+        this.onFreeze = Objects.requireNonNull(onFreeze, "onFreeze");
+        this.onUnfreeze = Objects.requireNonNull(onUnfreeze, "onUnfreeze");
+    }
 
     /**
      * Freezes {@code player} in place. Re-freezing an already frozen player is a no-op.
@@ -37,6 +60,7 @@ public final class PlayerFreezer {
         player.setInvulnerable(true);
         player.setFallDistance(0.0f);
         player.setVelocity(new Vector(0, 0, 0));
+        onFreeze.accept(player);
         return true;
     }
 
@@ -99,10 +123,11 @@ public final class PlayerFreezer {
         return frozen.size();
     }
 
-    private static void restore(FrozenEntry entry) {
+    private void restore(FrozenEntry entry) {
         Player player = entry.player();
         player.setGravity(entry.gravity());
         player.setInvulnerable(entry.invulnerable());
+        onUnfreeze.accept(player);
     }
 
     private record FrozenEntry(Player player, boolean gravity, boolean invulnerable) {
