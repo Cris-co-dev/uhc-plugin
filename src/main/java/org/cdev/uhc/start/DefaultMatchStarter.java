@@ -55,7 +55,9 @@ public final class DefaultMatchStarter implements MatchStarter {
 
     private synchronized void handleSpreadComplete(SpawnReport report, Consumer<StartEvent> listener) {
         if (!gameManager.isState(GameState.STARTING)) {
-            // The countdown was stopped while the spread was in flight.
+            // The start was stopped while the spread was in flight; placements that
+            // settled after the stop must not leave anyone frozen.
+            freezer.unfreezeAll();
             return;
         }
         if (report.error() != null) {
