@@ -8,6 +8,7 @@ import org.cdev.uhc.game.BukkitTickScheduler;
 import org.cdev.uhc.game.GameManager;
 import org.cdev.uhc.game.GameState;
 import org.cdev.uhc.game.TimerConfig;
+import org.cdev.uhc.rules.PvpProtectionListener;
 import org.cdev.uhc.rules.UhcRulesListener;
 import org.cdev.uhc.spawn.MatchSpawner;
 import org.cdev.uhc.spawn.SpawnConfig;
@@ -36,6 +37,10 @@ public final class UhcMain extends JavaPlugin {
         );
         rulesListener.applyWorldRules(getServer().getWorlds());
         getServer().getPluginManager().registerEvents(rulesListener, this);
+        getServer().getPluginManager().registerEvents(
+            new PvpProtectionListener(this.gameManager),
+            this
+        );
         MatchSpawner matchSpawner = new MatchSpawner(this, SpawnConfig.fromConfig(getConfig()));
         registerCommand("uhc", "Administra la partida de UHC", new UhcCommand(this.gameManager, matchSpawner));
         getLogger().info("¡Plugin activado!");
