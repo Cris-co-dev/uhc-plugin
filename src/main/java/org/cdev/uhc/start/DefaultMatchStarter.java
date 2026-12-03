@@ -110,6 +110,7 @@ public final class DefaultMatchStarter implements MatchStarter {
         if (attempt != generation) {
             return;
         }
+        player.getInventory().clear();
         freezer.freeze(player);
     }
 

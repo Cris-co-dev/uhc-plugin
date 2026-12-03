@@ -1,6 +1,7 @@
 package org.cdev.uhc.start;
 
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.util.Vector;
 import org.cdev.uhc.freeze.PlayerFreezer;
 import org.cdev.uhc.game.GameManager;
@@ -143,11 +144,18 @@ class StartAttemptIsolationTest {
         final UUID id = UUID.randomUUID();
         boolean gravity = true;
         boolean invulnerable = false;
+        final PlayerInventory inventory = (PlayerInventory) Proxy.newProxyInstance(
+            PlayerInventory.class.getClassLoader(),
+            new Class<?>[]{PlayerInventory.class},
+            (proxy, method, args) -> defaultValue(method.getReturnType())
+        );
         final Player player = (Player) Proxy.newProxyInstance(
             Player.class.getClassLoader(),
             new Class<?>[]{Player.class},
             (proxy, method, args) -> {
                 switch (method.getName()) {
+                    case "getInventory":
+                        return inventory;
                     case "getUniqueId":
                         return id;
                     case "hasGravity":

@@ -1,6 +1,7 @@
 package org.cdev.uhc.start;
 
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.util.Vector;
 import org.cdev.uhc.freeze.PlayerFreezer;
 import org.cdev.uhc.game.GameManager;
@@ -54,6 +55,17 @@ class DefaultMatchStarterTest {
         assertFalse(fixture.freezer.isFrozen(player));
         assertInstanceOf(StartEvent.MatchStarted.class, events.getLast());
         assertEquals(List.of("start", "spread"), fixture.log);
+    }
+
+    @Test
+    void clearsInventoryWhenPlayerIsPlacedAfterTeleport() {
+        Fixture fixture = new Fixture();
+        TestPlayer participant = new TestPlayer();
+        fixture.starter.start(event -> {});
+
+        fixture.spawner.onPlaced.accept(participant.player);
+
+        assertTrue(participant.inventoryCleared);
     }
 
     @Test
@@ -251,14 +263,27 @@ class DefaultMatchStarterTest {
         final UUID id = UUID.randomUUID();
         boolean gravity = true;
         boolean invulnerable = false;
+        boolean inventoryCleared;
         final Player player;
 
         TestPlayer() {
+            PlayerInventory inventory = (PlayerInventory) Proxy.newProxyInstance(
+                PlayerInventory.class.getClassLoader(),
+                new Class<?>[]{PlayerInventory.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("clear")) {
+                        inventoryCleared = true;
+                    }
+                    return defaultValue(method.getReturnType());
+                }
+            );
             this.player = (Player) Proxy.newProxyInstance(
                 Player.class.getClassLoader(),
                 new Class<?>[]{Player.class},
                 (proxy, method, args) -> {
                     switch (method.getName()) {
+                        case "getInventory":
+                            return inventory;
                         case "getUniqueId":
                             return id;
                         case "hasGravity":
