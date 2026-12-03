@@ -4,6 +4,7 @@ import org.bukkit.Server;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitScheduler;
 import org.bukkit.scheduler.BukkitTask;
+import org.cdev.uhc.border.BorderWarning;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
@@ -86,6 +87,50 @@ class MatchClockTest {
         scheduler.advanceSeconds(30);
         assertEquals(GameState.PVP, manager.getState());
         assertEquals(List.of(GameState.PVP), events);
+    }
+
+    @Test
+    void borderWarningsFireFiveMinutesOneMinuteAndTenSecondsBeforeShrink() {
+        FakeScheduler scheduler = new FakeScheduler();
+        List<BorderWarning> warnings = new ArrayList<>();
+        GameManager manager = new GameManager(
+            new TimerConfig(10, 400),
+            scheduler,
+            state -> {},
+            warnings::add
+        );
+
+        assertTrue(manager.start());
+        assertTrue(manager.transitionTo(GameState.GRACE));
+
+        scheduler.advanceSeconds(99);
+        assertEquals(List.of(), warnings);
+
+        scheduler.advanceSeconds(1);
+        assertEquals(List.of(BorderWarning.FIVE_MINUTES), warnings);
+
+        scheduler.advanceSeconds(239);
+        assertEquals(List.of(BorderWarning.FIVE_MINUTES), warnings);
+
+        scheduler.advanceSeconds(1);
+        assertEquals(List.of(BorderWarning.FIVE_MINUTES, BorderWarning.ONE_MINUTE), warnings);
+
+        scheduler.advanceSeconds(49);
+        assertEquals(List.of(BorderWarning.FIVE_MINUTES, BorderWarning.ONE_MINUTE), warnings);
+
+        scheduler.advanceSeconds(1);
+        assertEquals(
+            List.of(
+                BorderWarning.FIVE_MINUTES,
+                BorderWarning.ONE_MINUTE,
+                BorderWarning.TEN_SECONDS
+            ),
+            warnings
+        );
+
+        scheduler.advanceSeconds(10);
+        assertEquals(GameState.SHRINKING, manager.getState());
+        assertEquals(3, warnings.size());
     }
 
     @Test

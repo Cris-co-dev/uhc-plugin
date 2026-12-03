@@ -1,5 +1,7 @@
 package org.cdev.uhc.game;
 
+import org.cdev.uhc.border.BorderWarning;
+
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -46,8 +48,33 @@ public final class GameManager {
         TickScheduler scheduler,
         Consumer<GameState> onPhaseChanged
     ) {
+        this(timerConfig, scheduler, onPhaseChanged, warning -> {});
+    }
+
+    /**
+     * Creates a match manager driven by a single central {@link MatchClock} and notifies
+     * {@code onPhaseChanged} whenever the timer triggers a state transition and
+     * {@code onBorderWarning} when a border shrink notice is due.
+     *
+     * @param timerConfig     phase timing thresholds from configuration
+     * @param scheduler       scheduler used to run the one-second repeating clock
+     * @param onPhaseChanged  callback invoked after a scheduled phase transition
+     * @param onBorderWarning callback invoked for each pre-shrink notice
+     */
+    public GameManager(
+        TimerConfig timerConfig,
+        TickScheduler scheduler,
+        Consumer<GameState> onPhaseChanged,
+        Consumer<BorderWarning> onBorderWarning
+    ) {
         this.onPhaseChanged = Objects.requireNonNull(onPhaseChanged, "onPhaseChanged");
-        this.clock = new MatchClock(timerConfig, scheduler, this::handleScheduledPhase);
+        Objects.requireNonNull(onBorderWarning, "onBorderWarning");
+        this.clock = new MatchClock(
+            timerConfig,
+            scheduler,
+            this::handleScheduledPhase,
+            onBorderWarning
+        );
     }
 
     /**
