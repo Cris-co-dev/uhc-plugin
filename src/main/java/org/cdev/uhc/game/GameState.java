@@ -7,6 +7,7 @@ import java.util.Optional;
  */
 public enum GameState {
     WAITING,
+    STARTING,
     GRACE,
     PVP,
     SHRINKING,
@@ -19,7 +20,8 @@ public enum GameState {
      */
     public Optional<GameState> next() {
         return switch (this) {
-            case WAITING -> Optional.of(GRACE);
+            case WAITING -> Optional.of(STARTING);
+            case STARTING -> Optional.of(GRACE);
             case GRACE -> Optional.of(PVP);
             case PVP -> Optional.of(SHRINKING);
             case SHRINKING -> Optional.of(ENDED);
@@ -28,11 +30,20 @@ public enum GameState {
     }
 
     /**
-     * Returns whether a match is currently running.
+     * Returns whether a match is currently starting or running.
      *
-     * @return {@code true} for {@link #GRACE}, {@link #PVP}, and {@link #SHRINKING}
+     * @return {@code true} for {@link #STARTING}, {@link #GRACE}, {@link #PVP}, and {@link #SHRINKING}
      */
     public boolean isActive() {
-        return this == GRACE || this == PVP || this == SHRINKING;
+        return this == STARTING || this == GRACE || this == PVP || this == SHRINKING;
+    }
+
+    /**
+     * Returns whether the match is in its pre-start countdown phase.
+     *
+     * @return {@code true} for {@link #STARTING}
+     */
+    public boolean isStarting() {
+        return this == STARTING;
     }
 }

@@ -21,6 +21,9 @@ class GameManagerTest {
         GameManager manager = new GameManager();
 
         assertTrue(manager.advance());
+        assertEquals(GameState.STARTING, manager.getState());
+
+        assertTrue(manager.advance());
         assertEquals(GameState.GRACE, manager.getState());
 
         assertTrue(manager.advance());
@@ -40,31 +43,48 @@ class GameManagerTest {
     void transitionToRejectsOutOfOrderTransitions() {
         GameManager manager = new GameManager();
 
+        assertFalse(manager.transitionTo(GameState.GRACE));
         assertFalse(manager.transitionTo(GameState.PVP));
-        assertFalse(manager.transitionTo(GameState.SHRINKING));
-        assertFalse(manager.transitionTo(GameState.ENDED));
         assertEquals(GameState.WAITING, manager.getState());
 
-        assertTrue(manager.transitionTo(GameState.GRACE));
+        assertTrue(manager.transitionTo(GameState.STARTING));
         assertFalse(manager.transitionTo(GameState.WAITING));
-        assertFalse(manager.transitionTo(GameState.SHRINKING));
+        assertFalse(manager.transitionTo(GameState.PVP));
+        assertEquals(GameState.STARTING, manager.getState());
+
+        assertTrue(manager.transitionTo(GameState.GRACE));
+        assertFalse(manager.transitionTo(GameState.STARTING));
         assertEquals(GameState.GRACE, manager.getState());
     }
 
     @Test
-    void startTransitionsFromWaitingToGraceAndRejectsWhenActive() {
+    void startTransitionsFromWaitingToStartingAndRejectsWhenActive() {
         GameManager manager = new GameManager();
 
         assertTrue(manager.start());
-        assertEquals(GameState.GRACE, manager.getState());
+        assertEquals(GameState.STARTING, manager.getState());
 
         assertFalse(manager.start());
-        assertEquals(GameState.GRACE, manager.getState());
+        assertEquals(GameState.STARTING, manager.getState());
 
-        assertTrue(manager.advance());
-        assertEquals(GameState.PVP, manager.getState());
+        assertTrue(manager.transitionTo(GameState.GRACE));
+        assertEquals(GameState.GRACE, manager.getState());
         assertFalse(manager.start());
-        assertEquals(GameState.PVP, manager.getState());
+        assertEquals(GameState.GRACE, manager.getState());
+    }
+
+    @Test
+    void stopDuringStartingReturnsToWaiting() {
+        GameManager manager = new GameManager();
+
+        assertTrue(manager.start());
+        assertEquals(GameState.STARTING, manager.getState());
+
+        assertTrue(manager.stop());
+        assertEquals(GameState.WAITING, manager.getState());
+
+        assertTrue(manager.start());
+        assertEquals(GameState.STARTING, manager.getState());
     }
 
     @Test
@@ -76,6 +96,8 @@ class GameManagerTest {
 
         assertTrue(manager.start());
         assertTrue(manager.advance());
+        assertEquals(GameState.GRACE, manager.getState());
+        assertTrue(manager.advance());
         assertEquals(GameState.PVP, manager.getState());
 
         assertTrue(manager.stop());
@@ -83,6 +105,6 @@ class GameManagerTest {
         assertFalse(manager.stop());
 
         assertTrue(manager.start());
-        assertEquals(GameState.GRACE, manager.getState());
+        assertEquals(GameState.STARTING, manager.getState());
     }
 }

@@ -28,6 +28,8 @@ class MatchClockTest {
         GameManager manager = new GameManager(new TimerConfig(30, 45), scheduler, events::add);
 
         assertTrue(manager.start());
+        assertEquals(GameState.STARTING, manager.getState());
+        assertTrue(manager.transitionTo(GameState.GRACE));
         assertEquals(1, scheduler.scheduleCount);
         assertEquals(GameState.GRACE, manager.getState());
 
@@ -60,6 +62,7 @@ class MatchClockTest {
         GameManager manager = new GameManager(new TimerConfig(30, 45), scheduler, events::add);
 
         assertTrue(manager.start());
+        assertTrue(manager.transitionTo(GameState.GRACE));
         FakeTask firstTask = scheduler.lastTask;
         scheduler.advanceSeconds(15);
         assertEquals(15, manager.getElapsedSeconds());
@@ -75,6 +78,7 @@ class MatchClockTest {
         assertTrue(events.isEmpty());
 
         assertTrue(manager.start());
+        assertTrue(manager.transitionTo(GameState.GRACE));
         assertEquals(2, scheduler.scheduleCount);
         assertEquals(0, manager.getElapsedSeconds());
         assertEquals(GameState.GRACE, manager.getState());
@@ -90,6 +94,7 @@ class MatchClockTest {
         GameManager manager = new GameManager(new TimerConfig(30, 45), scheduler, state -> {});
 
         assertTrue(manager.start());
+        assertTrue(manager.transitionTo(GameState.GRACE));
         FakeTask task = scheduler.lastTask;
         assertFalse(task.cancelled);
 

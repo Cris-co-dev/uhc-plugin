@@ -71,7 +71,8 @@ public final class GameManager {
     }
 
     /**
-     * Starts a new match by entering {@link GameState#GRACE}.
+     * Starts a new match by entering {@link GameState#STARTING}. The central clock is
+     * not started until the match enters {@link GameState#GRACE}.
      * Allowed only when the current state is {@link GameState#WAITING} or {@link GameState#ENDED}.
      *
      * @return {@code true} if the match started; {@code false} if a match is already active
@@ -80,24 +81,26 @@ public final class GameManager {
         if (state.isActive()) {
             return false;
         }
-        state = GameState.GRACE;
-        if (clock != null) {
-            clock.start();
-        }
+        enterState(GameState.STARTING);
         return true;
     }
 
     /**
-     * Stops an active match by transitioning directly to {@link GameState#ENDED}.
+     * Stops the match. During {@link GameState#STARTING} the match returns to
+     * {@link GameState#WAITING}; during any other active state it transitions to
+     * {@link GameState#ENDED}.
      *
      * @return {@code true} if an active match was stopped; {@code false} otherwise
      */
     public synchronized boolean stop() {
+        if (state == GameState.STARTING) {
+            enterState(GameState.WAITING);
+            return true;
+        }
         if (!state.isActive()) {
             return false;
         }
-        state = GameState.ENDED;
-        shutdown();
+        enterState(GameState.ENDED);
         return true;
     }
 
@@ -111,10 +114,7 @@ public final class GameManager {
         if (next.isEmpty()) {
             return false;
         }
-        state = next.get();
-        if (!state.isActive()) {
-            shutdown();
-        }
+        enterState(next.get());
         return true;
     }
 
@@ -130,10 +130,7 @@ public final class GameManager {
         if (next.isEmpty() || next.get() != target) {
             return false;
         }
-        state = target;
-        if (!state.isActive()) {
-            shutdown();
-        }
+        enterState(target);
         return true;
     }
 
@@ -153,6 +150,15 @@ public final class GameManager {
      */
     public int getElapsedSeconds() {
         return clock != null ? clock.getElapsedSeconds() : 0;
+    }
+
+    private void enterState(GameState target) {
+        state = target;
+        if (target == GameState.GRACE && clock != null) {
+            clock.start();
+        } else if (!target.isActive()) {
+            shutdown();
+        }
     }
 
     private void handleScheduledPhase(GameState target) {
