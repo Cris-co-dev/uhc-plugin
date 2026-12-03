@@ -6,15 +6,15 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.command.CommandSender;
 import org.cdev.uhc.game.GameManager;
 import org.cdev.uhc.game.GameState;
-import org.cdev.uhc.spawn.PlayerSpawner;
 import org.cdev.uhc.spawn.SpawnReport;
+import org.cdev.uhc.start.MatchStarter;
+import org.cdev.uhc.start.StartEvent;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -24,103 +24,127 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class UhcCommandTest {
 
     @Test
-    void startAndStopCommandsControlMatchLifecycle() throws Exception {
+    void startReportsCountdownAndMatchStart() {
         GameManager manager = new GameManager();
-        UhcCommand command = new UhcCommand(manager, immediateSpawner(0));
+        FakeMatchStarter starter = new FakeMatchStarter(manager);
+        UhcCommand command = new UhcCommand(manager, starter);
         List<String> messages = new ArrayList<>();
         CommandSourceStack source = createSource(messages);
 
         command.execute(source, new String[]{"start"});
+        assertEquals(GameState.STARTING, manager.getState());
+        assertTrue(messages.getFirst().contains("Distribuyendo"));
+
+        starter.emit(new StartEvent.CountdownStarted(
+            new SpawnReport(2, 2, 0, List.of(), List.of(), null),
+            10
+        ));
+        assertTrue(messages.stream().anyMatch(m -> m.contains("Jugadores distribuidos y congelados: 2/2")));
+        assertTrue(messages.stream().anyMatch(m -> m.contains("La partida comienza en 10 s.")));
+
+        manager.transitionTo(GameState.GRACE);
+        starter.emit(new StartEvent.MatchStarted());
+        assertTrue(messages.getLast().contains("ha comenzado"));
         assertEquals(GameState.GRACE, manager.getState());
-        assertTrue(messages.stream().anyMatch(message -> message.contains("Partida iniciada")));
+    }
+
+    @Test
+    void startIsRejectedWhileAMatchIsActive() {
+        GameManager manager = new GameManager();
+        manager.start();
+        FakeMatchStarter starter = new FakeMatchStarter(manager);
+        UhcCommand command = new UhcCommand(manager, starter);
+        List<String> messages = new ArrayList<>();
+        CommandSourceStack source = createSource(messages);
 
         command.execute(source, new String[]{"start"});
-        assertEquals(GameState.GRACE, manager.getState());
+
+        assertEquals(GameState.STARTING, manager.getState());
         assertTrue(messages.getLast().toLowerCase().contains("en curso"));
-
-        command.execute(source, new String[]{"stop"});
-        assertEquals(GameState.ENDED, manager.getState());
-        assertTrue(messages.getLast().contains("ENDED"));
-
-        command.execute(source, new String[]{"stop"});
-        assertEquals(GameState.ENDED, manager.getState());
-        assertTrue(messages.getLast().toLowerCase().contains("no hay"));
-
-        command.execute(source, new String[]{"start"});
-        assertEquals(GameState.GRACE, manager.getState());
+        assertFalse(starter.called);
     }
 
     @Test
-    void startWaitsForSpawnerBeforeEnteringGrace() {
+    void startReportsSpawnWarningsAndTeleportFailures() {
         GameManager manager = new GameManager();
-        AtomicReference<Consumer<SpawnReport>> pending = new AtomicReference<>();
-        UhcCommand command = new UhcCommand(manager, pending::set);
+        FakeMatchStarter starter = new FakeMatchStarter(manager);
+        UhcCommand command = new UhcCommand(manager, starter);
         List<String> messages = new ArrayList<>();
         CommandSourceStack source = createSource(messages);
 
         command.execute(source, new String[]{"start"});
-        assertEquals(GameState.WAITING, manager.getState());
-        assertTrue(messages.getLast().contains("Distribuyendo"));
+        starter.emit(new StartEvent.CountdownStarted(
+            new SpawnReport(3, 1, 1, List.of("A"), List.of("B"), null),
+            10
+        ));
 
-        pending.get().accept(new SpawnReport(1, 1, 0, List.of(), List.of(), null));
-        assertEquals(GameState.GRACE, manager.getState());
-        assertTrue(messages.stream().anyMatch(message -> message.contains("Partida iniciada")));
+        assertTrue(messages.stream().anyMatch(m -> m.contains("separación mínima")));
+        assertTrue(messages.stream().anyMatch(m -> m.contains("No se pudo ubicar a: A")));
+        assertTrue(messages.stream().anyMatch(m -> m.contains("Falló el teletransporte de: B")));
     }
 
     @Test
-    void startDoesNotBeginMatchWhenSpawningFails() {
+    void startFailureIsReported() {
         GameManager manager = new GameManager();
-        UhcCommand command = new UhcCommand(
-            manager,
-            callback -> callback.accept(SpawnReport.error(1, "mundo no disponible"))
-        );
+        FakeMatchStarter starter = new FakeMatchStarter(manager);
+        UhcCommand command = new UhcCommand(manager, starter);
         List<String> messages = new ArrayList<>();
         CommandSourceStack source = createSource(messages);
 
         command.execute(source, new String[]{"start"});
+        starter.emit(new StartEvent.Failed("No se pudo ubicar a ningún jugador; la partida no se inició."));
 
-        assertEquals(GameState.WAITING, manager.getState());
         assertTrue(messages.getLast().contains("No se pudo iniciar la partida"));
     }
 
     @Test
-    void startDoesNotBeginMatchWhenNoPlayerCouldBePlaced() {
+    void stopDuringStartingReturnsToWaiting() {
         GameManager manager = new GameManager();
-        UhcCommand command = new UhcCommand(
-            manager,
-            callback -> callback.accept(new SpawnReport(2, 0, 0, List.of("A", "B"), List.of(), null))
-        );
+        FakeMatchStarter starter = new FakeMatchStarter(manager);
+        UhcCommand command = new UhcCommand(manager, starter);
         List<String> messages = new ArrayList<>();
         CommandSourceStack source = createSource(messages);
 
         command.execute(source, new String[]{"start"});
+        command.execute(source, new String[]{"stop"});
 
         assertEquals(GameState.WAITING, manager.getState());
-        assertTrue(messages.getLast().contains("no se inició"));
+        assertTrue(messages.getLast().contains("WAITING"));
     }
 
     @Test
-    void rejectsSecondStartWhileSpreadIsInProgress() {
+    void stopDuringActiveMatchEndsIt() {
         GameManager manager = new GameManager();
-        AtomicReference<Consumer<SpawnReport>> pending = new AtomicReference<>();
-        UhcCommand command = new UhcCommand(manager, pending::set);
+        FakeMatchStarter starter = new FakeMatchStarter(manager);
+        UhcCommand command = new UhcCommand(manager, starter);
         List<String> messages = new ArrayList<>();
         CommandSourceStack source = createSource(messages);
 
-        command.execute(source, new String[]{"start"});
-        command.execute(source, new String[]{"start"});
+        manager.start();
+        manager.transitionTo(GameState.GRACE);
+        command.execute(source, new String[]{"stop"});
+
+        assertEquals(GameState.ENDED, manager.getState());
+        assertTrue(messages.getLast().contains("ENDED"));
+    }
+
+    @Test
+    void stopWithoutMatchReportsNoMatch() {
+        GameManager manager = new GameManager();
+        UhcCommand command = new UhcCommand(manager, new FakeMatchStarter(manager));
+        List<String> messages = new ArrayList<>();
+        CommandSourceStack source = createSource(messages);
+
+        command.execute(source, new String[]{"stop"});
 
         assertEquals(GameState.WAITING, manager.getState());
-        assertTrue(messages.getLast().contains("distribuyendo"));
-
-        pending.get().accept(new SpawnReport(1, 1, 0, List.of(), List.of(), null));
-        assertEquals(GameState.GRACE, manager.getState());
+        assertTrue(messages.getLast().toLowerCase().contains("no hay"));
     }
 
     @Test
     void invalidArgumentsSendUsageAndSuggestionsMatchPrefix() throws Exception {
         GameManager manager = new GameManager();
-        UhcCommand command = new UhcCommand(manager, immediateSpawner(0));
+        UhcCommand command = new UhcCommand(manager, new FakeMatchStarter(manager));
         List<String> messages = new ArrayList<>();
         CommandSourceStack source = createSource(messages);
 
@@ -144,7 +168,8 @@ class UhcCommandTest {
 
     @Test
     void requiresUhcAdminPermission() {
-        UhcCommand command = new UhcCommand(new GameManager(), immediateSpawner(0));
+        GameManager manager = new GameManager();
+        UhcCommand command = new UhcCommand(manager, new FakeMatchStarter(manager));
         assertEquals("uhc.admin", command.permission());
 
         CommandSender allowed = createSender(new ArrayList<>(), true);
@@ -154,8 +179,30 @@ class UhcCommandTest {
         assertFalse(command.canUse(denied));
     }
 
-    private static PlayerSpawner immediateSpawner(int placed) {
-        return callback -> callback.accept(new SpawnReport(placed, placed, 0, List.of(), List.of(), null));
+    private static final class FakeMatchStarter implements MatchStarter {
+        private final GameManager manager;
+        private final List<Consumer<StartEvent>> listeners = new ArrayList<>();
+        private boolean called;
+
+        FakeMatchStarter(GameManager manager) {
+            this.manager = manager;
+        }
+
+        @Override
+        public void start(Consumer<StartEvent> listener) {
+            called = true;
+            listeners.add(listener);
+            manager.start();
+        }
+
+        void emit(StartEvent event) {
+            listeners.getLast().accept(event);
+        }
+
+        @Override
+        public boolean stop() {
+            return manager.stop();
+        }
     }
 
     private static CommandSourceStack createSource(List<String> capturedMessages) {

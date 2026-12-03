@@ -6,7 +6,9 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
 import org.cdev.uhc.game.GameManager;
-import org.cdev.uhc.spawn.PlayerSpawner;
+import org.cdev.uhc.spawn.SpawnReport;
+import org.cdev.uhc.start.MatchStarter;
+import org.cdev.uhc.start.StartEvent;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collection;
@@ -23,13 +25,11 @@ public final class UhcCommand implements BasicCommand {
     private static final List<String> SUBCOMMANDS = List.of("start", "stop");
 
     private final GameManager gameManager;
-    private final PlayerSpawner playerSpawner;
+    private final MatchStarter matchStarter;
 
-    private boolean spreadInProgress;
-
-    public UhcCommand(GameManager gameManager, PlayerSpawner playerSpawner) {
+    public UhcCommand(GameManager gameManager, MatchStarter matchStarter) {
         this.gameManager = Objects.requireNonNull(gameManager, "gameManager");
-        this.playerSpawner = Objects.requireNonNull(playerSpawner, "playerSpawner");
+        this.matchStarter = Objects.requireNonNull(matchStarter, "matchStarter");
     }
 
     @Override
@@ -68,13 +68,6 @@ public final class UhcCommand implements BasicCommand {
     }
 
     private void handleStart(CommandSender sender) {
-        if (spreadInProgress) {
-            sender.sendMessage(Component.text(
-                "Ya se están distribuyendo los jugadores.",
-                NamedTextColor.RED
-            ));
-            return;
-        }
         if (gameManager.getState().isActive()) {
             sender.sendMessage(Component.text(
                 "Ya hay una partida en curso (estado actual: " + gameManager.getState() + ").",
@@ -83,63 +76,61 @@ public final class UhcCommand implements BasicCommand {
             return;
         }
 
-        spreadInProgress = true;
         sender.sendMessage(Component.text("Distribuyendo jugadores...", NamedTextColor.YELLOW));
-        playerSpawner.spreadOnlinePlayers(report -> {
-            spreadInProgress = false;
-            if (report.error() != null) {
-                sender.sendMessage(Component.text(
-                    "No se pudo iniciar la partida: " + report.error(),
-                    NamedTextColor.RED
-                ));
-                return;
-            }
-            if (report.requested() > 0 && report.placed() == 0) {
-                sender.sendMessage(Component.text(
-                    "No se pudo ubicar a ningún jugador; la partida no se inició.",
-                    NamedTextColor.RED
-                ));
-                return;
-            }
-            if (!gameManager.start()) {
-                sender.sendMessage(Component.text(
-                    "Ya hay una partida en curso (estado actual: " + gameManager.getState() + ").",
-                    NamedTextColor.RED
-                ));
-                return;
-            }
-            sender.sendMessage(Component.text(
-                "Partida iniciada. Estado actual: " + gameManager.getState(),
+        matchStarter.start(event -> handleStartEvent(sender, event));
+    }
+
+    private void handleStartEvent(CommandSender sender, StartEvent event) {
+        switch (event) {
+            case StartEvent.AlreadyRunning running -> sender.sendMessage(Component.text(
+                "Ya hay una partida en curso (estado actual: " + running.state() + ").",
+                NamedTextColor.RED
+            ));
+            case StartEvent.Failed failed -> sender.sendMessage(Component.text(
+                "No se pudo iniciar la partida: " + failed.reason(),
+                NamedTextColor.RED
+            ));
+            case StartEvent.CountdownStarted started -> reportSpawn(sender, started);
+            case StartEvent.MatchStarted ignored -> sender.sendMessage(Component.text(
+                "¡La partida ha comenzado! Estado actual: " + gameManager.getState(),
                 NamedTextColor.GREEN
             ));
+        }
+    }
+
+    private void reportSpawn(CommandSender sender, StartEvent.CountdownStarted started) {
+        SpawnReport report = started.report();
+        sender.sendMessage(Component.text(
+            "Jugadores distribuidos y congelados: " + report.placed() + "/" + report.requested(),
+            NamedTextColor.GREEN
+        ));
+        sender.sendMessage(Component.text(
+            "La partida comienza en " + started.countdownSeconds() + " s.",
+            NamedTextColor.GREEN
+        ));
+        if (report.relaxedSeparation() > 0) {
             sender.sendMessage(Component.text(
-                "Jugadores distribuidos: " + report.placed() + "/" + report.requested(),
-                NamedTextColor.GREEN
+                "Aviso: " + report.relaxedSeparation()
+                    + " jugador(es) fueron ubicados sin respetar la separación mínima.",
+                NamedTextColor.GOLD
             ));
-            if (report.relaxedSeparation() > 0) {
-                sender.sendMessage(Component.text(
-                    "Aviso: " + report.relaxedSeparation()
-                        + " jugador(es) fueron ubicados sin respetar la separación mínima.",
-                    NamedTextColor.GOLD
-                ));
-            }
-            if (!report.failedPlayers().isEmpty()) {
-                sender.sendMessage(Component.text(
-                    "No se pudo ubicar a: " + String.join(", ", report.failedPlayers()),
-                    NamedTextColor.RED
-                ));
-            }
-            if (!report.teleportFailed().isEmpty()) {
-                sender.sendMessage(Component.text(
-                    "Falló el teletransporte de: " + String.join(", ", report.teleportFailed()),
-                    NamedTextColor.RED
-                ));
-            }
-        });
+        }
+        if (!report.failedPlayers().isEmpty()) {
+            sender.sendMessage(Component.text(
+                "No se pudo ubicar a: " + String.join(", ", report.failedPlayers()),
+                NamedTextColor.RED
+            ));
+        }
+        if (!report.teleportFailed().isEmpty()) {
+            sender.sendMessage(Component.text(
+                "Falló el teletransporte de: " + String.join(", ", report.teleportFailed()),
+                NamedTextColor.RED
+            ));
+        }
     }
 
     private void handleStop(CommandSender sender) {
-        if (gameManager.stop()) {
+        if (matchStarter.stop()) {
             sender.sendMessage(Component.text(
                 "Partida detenida. Estado actual: " + gameManager.getState(),
                 NamedTextColor.YELLOW

@@ -2,16 +2,25 @@ package org.cdev.uhc;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.cdev.uhc.command.UhcCommand;
+import org.cdev.uhc.freeze.FrozenPlayerListener;
+import org.cdev.uhc.freeze.PlayerFreezer;
 import org.cdev.uhc.game.BukkitTickScheduler;
 import org.cdev.uhc.game.GameManager;
 import org.cdev.uhc.game.GameState;
+import org.cdev.uhc.game.TickScheduler;
 import org.cdev.uhc.game.TimerConfig;
 import org.cdev.uhc.rules.PvpProtectionListener;
 import org.cdev.uhc.rules.UhcRulesListener;
 import org.cdev.uhc.spawn.MatchSpawner;
 import org.cdev.uhc.spawn.SpawnConfig;
+import org.cdev.uhc.start.BukkitCountdownDisplay;
+import org.cdev.uhc.start.DefaultMatchStarter;
+import org.cdev.uhc.start.MatchStarter;
+import org.cdev.uhc.start.StartConfig;
+import org.cdev.uhc.start.StartCountdown;
 
 /**
  * Main plugin entry point for UHC.
@@ -21,17 +30,22 @@ public final class UhcMain extends JavaPlugin {
     private static UhcMain instance;
 
     private GameManager gameManager;
+    private PlayerFreezer playerFreezer;
+    private StartCountdown startCountdown;
 
     @Override
     public void onEnable() {
         instance = this;
         saveDefaultConfig();
         TimerConfig timerConfig = TimerConfig.fromConfig(getConfig());
+        StartConfig startConfig = StartConfig.fromConfig(getConfig());
+        TickScheduler clockScheduler = new BukkitTickScheduler(this);
         this.gameManager = new GameManager(
             timerConfig,
-            new BukkitTickScheduler(this),
+            clockScheduler,
             this::handlePhaseTransition
         );
+        this.playerFreezer = new PlayerFreezer();
         UhcRulesListener rulesListener = new UhcRulesListener(
             message -> getServer().broadcast(message)
         );
@@ -41,13 +55,38 @@ public final class UhcMain extends JavaPlugin {
             new PvpProtectionListener(this.gameManager),
             this
         );
-        MatchSpawner matchSpawner = new MatchSpawner(this, SpawnConfig.fromConfig(getConfig()));
-        registerCommand("uhc", "Administra la partida de UHC", new UhcCommand(this.gameManager, matchSpawner));
+        getServer().getPluginManager().registerEvents(
+            new FrozenPlayerListener(this.playerFreezer),
+            this
+        );
+        this.startCountdown = new StartCountdown(
+            startConfig.countdownSeconds(),
+            new BukkitTickScheduler(this),
+            new BukkitCountdownDisplay(Bukkit::getOnlinePlayers)
+        );
+        MatchSpawner matchSpawner = new MatchSpawner(
+            this,
+            SpawnConfig.fromConfig(getConfig()),
+            startConfig.teleportTimeoutSeconds()
+        );
+        MatchStarter matchStarter = new DefaultMatchStarter(
+            this.gameManager,
+            matchSpawner,
+            this.playerFreezer,
+            this.startCountdown
+        );
+        registerCommand("uhc", "Administra la partida de UHC", new UhcCommand(this.gameManager, matchStarter));
         getLogger().info("¡Plugin activado!");
     }
 
     @Override
     public void onDisable() {
+        if (this.startCountdown != null) {
+            this.startCountdown.cancel();
+        }
+        if (this.playerFreezer != null) {
+            this.playerFreezer.unfreezeAll();
+        }
         if (this.gameManager != null) {
             this.gameManager.shutdown();
         }
