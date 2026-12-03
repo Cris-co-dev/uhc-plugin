@@ -17,3 +17,9 @@ spawn:
   max-attempts: 64
   # Tip: pre-generate the spawn area with Chunky (e.g. "/chunky radius 2000" then
   # "/chunky start") to avoid on-the-fly chunk generation lag.
+
+start:
+  # Seconds of the pre-match countdown shown once every player is teleported.
+  countdown-seconds: 10
+  # Seconds to wait for a single teleport before dropping that player from the start.
+  teleport-timeout-seconds: 30
